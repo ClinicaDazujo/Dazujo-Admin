@@ -115,15 +115,116 @@ function procesarHoja(sheet) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Formato "Reporte de ventas" (sistema de cobro de Etnias, distinto a CMP).
+// La hoja "Resumen" trae:
+//   CLÍNICA DENTAL DAZUJO · Sucursal Etnias
+//   Reporte de ventas
+//   Periodo: del 01/11/2026 al 30/11/2026
+//   Concepto | Tickets | Importe
+//   Ventas del periodo | 107 | 30685
+// El ingreso del mes es el importe de "Ventas del periodo".
+// ---------------------------------------------------------------------------
+
+function textoCeldas(filas, maxFilas) {
+  const textos = [];
+  for (let r = 0; r < Math.min(maxFilas, filas.length); r++) {
+    for (const celda of filas[r] || []) {
+      if (typeof celda === 'string' && celda.trim()) textos.push(celda.trim());
+    }
+  }
+  return textos;
+}
+
+function extraerSucursalReporteVentas(filas) {
+  for (const texto of textoCeldas(filas, 10)) {
+    const m = texto.match(/SUCURSAL\s+(.+)$/i);
+    if (m) return m[1].trim();
+  }
+  return null;
+}
+
+// "dd/mm/aaaa" -> "aaaa-mm"
+function mesDeFechaDMY(texto) {
+  const m = String(texto).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!m) return null;
+  return `${m[3]}-${m[2].padStart(2, '0')}`;
+}
+
+function extraerMesDelPeriodo(filas) {
+  for (const texto of textoCeldas(filas, 10)) {
+    const m = texto.match(/PERIODO:?\s*DEL\s+(\S+)\s+AL\s+(\S+)/i);
+    if (m) return { desde: mesDeFechaDMY(m[1]), hasta: mesDeFechaDMY(m[2]) };
+  }
+  return null;
+}
+
+function extraerVentasDelPeriodo(filas) {
+  for (let r = 0; r < filas.length; r++) {
+    const fila = filas[r] || [];
+    const colConcepto = fila.findIndex((c) => typeof c === 'string' && normalizar(c) === 'VENTAS DEL PERIODO');
+    if (colConcepto === -1) continue;
+
+    // La columna "Importe" se toma del encabezado de esa tabla; si no se
+    // encuentra, se usa el ultimo numero del renglon.
+    let colImporte = -1;
+    for (let h = r - 1; h >= Math.max(0, r - 3) && colImporte === -1; h--) {
+      colImporte = (filas[h] || []).findIndex((c) => typeof c === 'string' && normalizar(c) === 'IMPORTE');
+    }
+    const valor = colImporte !== -1 ? fila[colImporte] : [...fila].reverse().find((c) => typeof c === 'number');
+    const total = typeof valor === 'number' ? valor : Number(String(valor ?? '').replace(/[$,\s]/g, ''));
+    return valor === null || valor === undefined || Number.isNaN(total) ? null : total;
+  }
+  return null;
+}
+
+function procesarHojaReporteVentas(sheet) {
+  const filas = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null });
+
+  const textos = textoCeldas(filas, 10).map(normalizar);
+  if (!textos.some((t) => t.startsWith('REPORTE DE VENTAS'))) {
+    return { error: 'No es un corte "Reporte de ventas".' };
+  }
+
+  const nombreSucursal = extraerSucursalReporteVentas(filas);
+  if (!nombreSucursal) return { error: 'No se encontro "Sucursal <nombre>" en el titulo del reporte.' };
+
+  const sucursal = mapearSucursal(nombreSucursal);
+  if (!sucursal) return { error: `No se pudo identificar la sucursal a partir de "${nombreSucursal}".` };
+  if (!sucursalesDb.existeActiva(sucursal)) {
+    return { error: `La sucursal "${sucursal}" no esta activa; no se puede importar.` };
+  }
+
+  const periodo = extraerMesDelPeriodo(filas);
+  if (!periodo || !periodo.desde) return { error: 'No se encontro el renglon "Periodo: del ... al ..." del reporte.' };
+  if (periodo.hasta && periodo.hasta !== periodo.desde) {
+    return { error: 'El periodo del reporte abarca mas de un mes; genera el reporte solo del mes a cerrar.' };
+  }
+
+  const total = extraerVentasDelPeriodo(filas);
+  if (total === null) return { error: 'No se encontro el importe de "Ventas del periodo".' };
+
+  return { sucursal, mes: periodo.desde, total: Math.round(total * 100) / 100 };
+}
+
 function procesarCorteMes(buffer) {
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
 
   const errores = [];
-  for (const nombreHoja of workbook.SheetNames) {
-    const resultado = procesarHoja(workbook.Sheets[nombreHoja]);
-    if (!resultado.error) return resultado;
-    errores.push(`${nombreHoja}: ${resultado.error}`);
+  // Primero se intenta el formato de CMP (corte de caja) y despues el
+  // "Reporte de ventas" que usa Etnias.
+  for (const procesar of [procesarHoja, procesarHojaReporteVentas]) {
+    for (const nombreHoja of workbook.SheetNames) {
+      const resultado = procesar(workbook.Sheets[nombreHoja]);
+      if (!resultado.error) return resultado;
+      errores.push(`${nombreHoja}: ${resultado.error}`);
+    }
   }
+
+  // Si el archivo si es un "Reporte de ventas" pero algo fallo al leerlo, ese
+  // error es mas util que el de "no se encontro CORTE DE CAJA".
+  const errorReporte = errores.find((e) => !e.includes('No es un corte "Reporte de ventas"') && !e.includes('CORTE DE CAJA'));
+  if (errorReporte) throw new Error(errorReporte);
 
   throw new Error(errores[0] || 'No se pudo leer el archivo.');
 }
