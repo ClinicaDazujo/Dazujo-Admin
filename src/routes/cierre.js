@@ -1,10 +1,13 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const multer = require('multer');
 const db = require('../db');
 const sucursales = require('../sucursales');
 const { enviarCSV, enviarXLSXMultiHoja } = require('../export');
 const { procesarCorteMes } = require('../importadorCorte');
 const { MARCAS, SUCURSAL_LABORATORIO } = require('../constants');
+const { requireAdmin } = require('../auth');
 
 const router = express.Router();
 
@@ -109,6 +112,86 @@ router.post('/importar', uploadCorte.single('archivo'), manejarErrorMulter, (req
   );
 
   res.json({ sucursal, mes, total });
+});
+
+// ---------------------------------------------------------------------------
+// Borrar mes: elimina todos los ingresos y gastos de un mes de una marca para
+// poder rehacer el cierre desde cero. Las cuentas por pagar cuyo pago genero
+// alguno de esos gastos se regresan a "pendiente" (igual que al desmarcarlas
+// a mano), para que no queden como pagadas sin gasto.
+// ---------------------------------------------------------------------------
+const DIR_COMPROBANTES = path.join(__dirname, '..', '..', 'data', 'comprobantes');
+const MES_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function datosDelMes(mes, marca) {
+  const ingresos = db.prepare('SELECT id, monto FROM ingresos WHERE mes = ? AND marca = ?').all(mes, marca);
+  const gastos = db
+    .prepare('SELECT id, monto, grupo_id, comprobante FROM gastos WHERE substr(fecha, 1, 7) = ? AND marca = ?')
+    .all(mes, marca);
+
+  const idsGasto = new Set(gastos.map((g) => g.id));
+  const grupos = new Set(gastos.map((g) => g.grupo_id).filter(Boolean));
+  const cuentas = db
+    .prepare('SELECT id, gasto_id, gasto_grupo_id FROM cuentas_por_pagar WHERE pagada = 1')
+    .all()
+    .filter((c) => idsGasto.has(c.gasto_id) || grupos.has(c.gasto_grupo_id));
+
+  return { ingresos, gastos, cuentas };
+}
+
+function leerMesYMarca(fuente) {
+  const mes = String(fuente.mes || '');
+  if (!MES_REGEX.test(mes)) return { error: 'Mes invalido' };
+  if (!MARCAS.includes(fuente.marca)) return { error: 'Marca invalida' };
+  return { mes, marca: fuente.marca };
+}
+
+router.get('/borrar-mes', requireAdmin, (req, res) => {
+  const params = leerMesYMarca(req.query);
+  if (params.error) return res.status(400).json({ error: params.error });
+
+  const { ingresos, gastos, cuentas } = datosDelMes(params.mes, params.marca);
+  res.json({
+    ...params,
+    ingresos: ingresos.length,
+    totalIngresos: ingresos.reduce((s, i) => s + i.monto, 0),
+    gastos: gastos.length,
+    totalGastos: gastos.reduce((s, g) => s + g.monto, 0),
+    cuentas: cuentas.length,
+  });
+});
+
+router.post('/borrar-mes', requireAdmin, (req, res) => {
+  const params = leerMesYMarca(req.body || {});
+  if (params.error) return res.status(400).json({ error: params.error });
+
+  const { ingresos, gastos, cuentas } = datosDelMes(params.mes, params.marca);
+
+  db.exec('BEGIN');
+  try {
+    const regresarAPendiente = db.prepare(
+      'UPDATE cuentas_por_pagar SET pagada = 0, gasto_id = NULL, gasto_grupo_id = NULL WHERE id = ?'
+    );
+    for (const c of cuentas) regresarAPendiente.run(c.id);
+
+    const borrarGasto = db.prepare('DELETE FROM gastos WHERE id = ?');
+    for (const g of gastos) borrarGasto.run(g.id);
+
+    const borrarIngreso = db.prepare('DELETE FROM ingresos WHERE id = ?');
+    for (const i of ingresos) borrarIngreso.run(i.id);
+
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ error: 'No se pudo borrar el mes; no se borro nada.' });
+  }
+
+  // Las fotos de comprobante se borran ya que la base de datos quedo bien.
+  for (const g of gastos) {
+    if (g.comprobante) fs.unlink(path.join(DIR_COMPROBANTES, g.comprobante), () => {});
+  }
+
+  res.json({ ...params, ingresos: ingresos.length, gastos: gastos.length, cuentas: cuentas.length });
 });
 
 router.get('/export/csv', (req, res) => {
