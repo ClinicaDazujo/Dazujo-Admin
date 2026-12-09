@@ -209,22 +209,31 @@ router.put('/:id', (req, res) => {
   let gastoId = existente.gasto_id;
   let grupoId = existente.gasto_grupo_id;
 
+  // Cuentas por pagar es solo un recordatorio: marcarla como pagada YA NO
+  // registra un gasto, porque los gastos entran al cierre por su fuente
+  // (cortes de caja, archivos de cada departamento y estado de cuenta) y se
+  // duplicaban. Las cuentas que se pagaron antes de este cambio pueden tener
+  // un gasto ligado (gasto_id / gasto_grupo_id); esos se siguen manteniendo
+  // sincronizados para no dejar gastos huerfanos.
   if (!existente.pagada && pagadaNueva) {
-    // Se marca como pagada: se registra automaticamente como gasto.
-    if (!sucursal || !tipo_gasto) {
-      return res.status(400).json({ error: 'Para marcar como pagada, la cuenta necesita sucursal y tipo de gasto' });
-    }
-    ({ gastoId, grupoId } = registrarGastoDeCuenta(cuentaActualizada));
     if (es_fijo) crearSiguienteFija(cuentaActualizada);
   } else if (existente.pagada && !pagadaNueva) {
-    // Se regresa a pendiente: se deshace el gasto que se habia registrado.
+    // Se regresa a pendiente: si tenia un gasto ligado de antes, se deshace.
     eliminarGastosDeCuenta(gastoId, grupoId);
     gastoId = null;
     grupoId = null;
-  } else if (existente.pagada && pagadaNueva && (division || grupoId)) {
-    // Sigue pagada pero se edito una cuenta dividida (o que lo estaba): se
-    // rehacen los gastos para que el reparto quede igual que la cuenta.
+  } else if (existente.pagada && pagadaNueva && grupoId) {
+    // Sigue pagada, se edito y tenia un gasto compartido ligado de antes: se
+    // rehace para que el reparto quede igual que la cuenta (o se quita si la
+    // cuenta ya no esta dividida y deja de tener un gasto que mantener).
     eliminarGastosDeCuenta(gastoId, grupoId);
+    gastoId = null;
+    grupoId = null;
+    if (division) ({ gastoId, grupoId } = registrarGastoDeCuenta(cuentaActualizada));
+    else gastoId = crearGastoDesdeCuenta(cuentaActualizada);
+  } else if (existente.pagada && pagadaNueva && gastoId && division) {
+    // Tenia un gasto sencillo ligado de antes y ahora se dividio: se rehace.
+    eliminarGastosDeCuenta(gastoId, null);
     ({ gastoId, grupoId } = registrarGastoDeCuenta(cuentaActualizada));
   } else if (existente.pagada && pagadaNueva && gastoId) {
     // Sigue pagada pero se edito algun dato: se refleja en el gasto ya creado.
