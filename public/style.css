@@ -451,6 +451,26 @@ tr.pagada td { color: var(--verde); text-decoration: line-through; opacity: 0.7;
   font-weight: 400;
 }
 
+/* Borrar mes */
+.zona-peligro { border-color: rgba(224, 67, 60, 0.35); }
+.zona-peligro h2 { color: var(--rojo); }
+.zona-peligro .toolbar-actions { justify-content: flex-start; margin-top: 16px; }
+
+.dialogo-confirmar {
+  border: none;
+  border-radius: 10px;
+  padding: 28px;
+  max-width: 440px;
+  width: calc(100% - 32px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  color: var(--gris-texto);
+}
+.dialogo-confirmar::backdrop { background: rgba(0, 0, 0, 0.45); }
+.dialogo-confirmar h2 { color: var(--rojo); margin-top: 0; }
+.dialogo-confirmar p { line-height: 1.5; }
+.dialogo-aviso { font-weight: 600; color: var(--gris-oscuro); }
+.dialogo-confirmar .form-actions { justify-content: flex-end; gap: 10px; }
+
 /* Tablet */
 @media (max-width: 900px) {
   main { margin: 16px auto; }

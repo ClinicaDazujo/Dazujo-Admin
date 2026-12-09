@@ -613,9 +613,110 @@ window.addEventListener('marcaCambiada', () => {
   renderTodo();
 });
 
+// ---------------------------------------------------------------------------
+// Borrar mes (solo administradores): primero se pregunta al servidor cuanto se
+// va a borrar, se muestra en una ventana de confirmacion, y solo se borra si
+// se presiona "Si, borrar todo".
+// ---------------------------------------------------------------------------
+const borrarMesDialog = document.getElementById('borrar-mes-dialog');
+const borrarMesBtn = document.getElementById('borrar-mes-btn');
+const borrarMesResultado = document.getElementById('borrar-mes-resultado');
+let borrarMesPendiente = null;
+
+function inicializarBorrarMes() {
+  const input = document.getElementById('borrar-mes');
+  if (!input) return; // usuario sin permisos de administrador
+  input.value = mesAnterior(mesActual());
+  inicializarSelectorMes('borrar-mes');
+}
+
+function mesAnterior(mes) {
+  const [y, m] = mes.split('-').map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function nombreMesLargo(mes) {
+  const [y, m] = mes.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+}
+
+if (borrarMesBtn) {
+  borrarMesBtn.addEventListener('click', async () => {
+    const mes = document.getElementById('borrar-mes').value;
+    const marca = marcaActual();
+    borrarMesResultado.innerHTML = '';
+
+    const res = await fetch(`/api/cierre/borrar-mes?mes=${encodeURIComponent(mes)}&marca=${encodeURIComponent(marca)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      borrarMesResultado.innerHTML = `<div class="alert alert-error">${escapeHtml(data.error || 'No se pudo revisar el mes.')}</div>`;
+      return;
+    }
+
+    const titulo = `<strong>${escapeHtml(nombreMesLargo(mes))}</strong> de <strong>${escapeHtml(NOMBRES_MARCA[marca] || marca)}</strong>`;
+    if (data.ingresos === 0 && data.gastos === 0) {
+      borrarMesResultado.innerHTML = `<div class="alert">${titulo} no tiene ingresos ni gastos registrados; no hay nada que borrar.</div>`;
+      return;
+    }
+
+    let detalle = `Se borraran de ${titulo}:<br>
+      • ${data.ingresos} ingreso(s) por ${fmtMoneda(data.totalIngresos)}<br>
+      • ${data.gastos} gasto(s) por ${fmtMoneda(data.totalGastos)}`;
+    if (data.cuentas > 0) detalle += `<br>• ${data.cuentas} cuenta(s) por pagar regresaran a pendiente`;
+    document.getElementById('borrar-mes-detalle').innerHTML = detalle;
+
+    borrarMesPendiente = { mes, marca };
+    borrarMesDialog.showModal();
+  });
+
+  document.getElementById('borrar-mes-cancelar').addEventListener('click', () => {
+    borrarMesPendiente = null;
+    borrarMesDialog.close();
+  });
+  borrarMesDialog.addEventListener('close', () => {
+    // Cerrar con Esc tambien cancela.
+    if (borrarMesDialog.returnValue !== 'borrado') borrarMesPendiente = null;
+    borrarMesDialog.returnValue = '';
+  });
+
+  document.getElementById('borrar-mes-confirmar').addEventListener('click', async (e) => {
+    if (!borrarMesPendiente) return;
+    const boton = e.currentTarget;
+    boton.disabled = true;
+    boton.textContent = 'Borrando...';
+    try {
+      const res = await fetch('/api/cierre/borrar-mes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(borrarMesPendiente),
+      });
+      const data = await res.json().catch(() => ({}));
+      borrarMesDialog.close('borrado');
+      borrarMesPendiente = null;
+
+      if (!res.ok) {
+        borrarMesResultado.innerHTML = `<div class="alert alert-error">${escapeHtml(data.error || 'No se pudo borrar el mes.')}</div>`;
+        return;
+      }
+
+      let mensaje = `Se borro ${escapeHtml(nombreMesLargo(data.mes))}: ${data.ingresos} ingreso(s) y ${data.gastos} gasto(s).`;
+      if (data.cuentas > 0) mensaje += ` ${data.cuentas} cuenta(s) por pagar regresaron a pendiente.`;
+      borrarMesResultado.innerHTML = `<div class="alert">${mensaje}</div>`;
+
+      await Promise.all([cargarGastos(), cargarIngresos()]);
+      renderTodo();
+    } finally {
+      boton.disabled = false;
+      boton.textContent = 'Si, borrar todo';
+    }
+  });
+}
+
 requireAuth().then(async (user) => {
   if (!user) return;
   inicializarFechas();
+  inicializarBorrarMes();
   await cargarConfig();
   await Promise.all([cargarGastos(), cargarIngresos()]);
   renderTodo();

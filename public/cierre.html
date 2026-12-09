@@ -216,7 +216,30 @@
       <p class="hint">Compara el gasto de cada clinica en el mes de cierre contra el mes anterior.</p>
       <div id="alertas-lista"></div>
     </section>
+
+    <section class="card zona-peligro" data-admin-only>
+      <h2>Borrar mes</h2>
+      <p class="hint">Borra todos los ingresos y gastos del mes elegido en la marca seleccionada arriba, para hacer el cierre desde cero. Las cuentas por pagar que se habian pagado ese mes regresan a pendientes. No se puede deshacer: exporta el cierre antes si quieres un respaldo.</p>
+      <div class="toolbar-actions">
+        <label class="checkbox-label">
+          Mes a borrar
+          <input type="month" id="borrar-mes" />
+        </label>
+        <button type="button" id="borrar-mes-btn" class="danger">Borrar mes</button>
+      </div>
+      <div id="borrar-mes-resultado"></div>
+    </section>
   </main>
+
+  <dialog id="borrar-mes-dialog" class="dialogo-confirmar">
+    <h2>¿Seguro que quieres borrar este mes?</h2>
+    <p id="borrar-mes-detalle"></p>
+    <p class="dialogo-aviso">Esta accion no se puede deshacer.</p>
+    <div class="form-actions">
+      <button type="button" id="borrar-mes-cancelar" class="secondary" autofocus>Cancelar</button>
+      <button type="button" id="borrar-mes-confirmar" class="danger">Si, borrar todo</button>
+    </div>
+  </dialog>
 
   <script src="auth.js"></script>
   <script src="marca.js"></script>
