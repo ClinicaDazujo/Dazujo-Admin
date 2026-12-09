@@ -169,6 +169,31 @@ migrarUnaVez('2026-11-baja-las-torres', () => {
   db.prepare("UPDATE sucursales SET activa = 0 WHERE nombre = 'Las Torres'").run();
 });
 
+// Gastos de caja transcritos de los cortes de cada clinica. No cuentan como
+// gasto hasta que alguien los clasifica; al clasificarlos se crean los
+// renglones en la tabla gastos (gasto_id, o grupo_id si se dividio).
+// clasificacion: NULL (pendiente) | clinica | otra | dividir | personal |
+// laboratorio | tomox | no_contar. detalle: JSON con tipo_gasto, sucursal o
+// division segun la clasificacion.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS gastos_caja (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sucursal_origen TEXT NOT NULL,
+    mes TEXT NOT NULL,
+    fecha TEXT NOT NULL,
+    concepto TEXT NOT NULL,
+    metodo TEXT,
+    monto REAL NOT NULL,
+    clave TEXT NOT NULL,
+    clasificacion TEXT,
+    detalle TEXT,
+    gasto_id INTEGER,
+    grupo_id TEXT,
+    clasificado_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

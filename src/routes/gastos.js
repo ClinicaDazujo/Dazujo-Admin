@@ -8,6 +8,7 @@ const { enviarCSV, enviarXLSX } = require('../export');
 const { TIPOS_GASTO, MARCAS, SUCURSAL_LABORATORIO } = require('../constants');
 const sucursalesDb = require('../sucursales');
 const { calcularDivision, nuevoGrupoId } = require('../division');
+const gastosCaja = require('../gastosCaja');
 
 const router = express.Router();
 
@@ -190,10 +191,13 @@ router.put('/:id', upload.single('comprobante'), manejarErrorMulter, (req, res) 
 });
 
 router.delete('/:id', (req, res) => {
-  const existente = db.prepare('SELECT comprobante FROM gastos WHERE id = ?').get(req.params.id);
-  const info = db.prepare('DELETE FROM gastos WHERE id = ?').run(req.params.id);
-  if (info.changes === 0) return res.status(404).json({ error: 'No encontrado' });
-  if (existente?.comprobante) borrarComprobante(existente.comprobante);
+  const existente = db.prepare('SELECT id, grupo_id, comprobante FROM gastos WHERE id = ?').get(req.params.id);
+  if (!existente) return res.status(404).json({ error: 'No encontrado' });
+  // Si el gasto vino de la caja de un corte, ese renglon regresa a "por
+  // clasificar" (y si estaba dividido se quitan tambien las otras partes).
+  gastosCaja.liberarPorGasto(existente);
+  db.prepare('DELETE FROM gastos WHERE id = ?').run(req.params.id);
+  if (existente.comprobante) borrarComprobante(existente.comprobante);
   res.status(204).end();
 });
 

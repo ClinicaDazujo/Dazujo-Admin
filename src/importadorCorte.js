@@ -87,6 +87,46 @@ function extraerTotalYMes(filas, filaHeader, colMonto, colFecha) {
   return null;
 }
 
+// Fecha de un gasto: Date de Excel, "dd/mm/aaaa" o "aaaa-mm-dd" -> "aaaa-mm-dd".
+function fechaISO(valor) {
+  if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+    return `${valor.getFullYear()}-${String(valor.getMonth() + 1).padStart(2, '0')}-${String(valor.getDate()).padStart(2, '0')}`;
+  }
+  const texto = String(valor || '').trim();
+  let m = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return null;
+}
+
+// Tabla "GASTOS" del corte de CMP (lo que salio de la caja de la clinica):
+// encabezado Concepto | Metodo Pago | Fecha Gasto | Importe, hasta "Total:".
+function extraerGastosCaja(filas) {
+  const filaHeader = filas.findIndex((f) => (f || []).some((c) => typeof c === 'string' && /FECHA\s*GASTO/i.test(c)));
+  if (filaHeader === -1) return [];
+
+  const header = filas[filaHeader];
+  const col = (re) => header.findIndex((c) => typeof c === 'string' && re.test(normalizar(c)));
+  const colConcepto = col(/^CONCEPTO/);
+  const colMetodo = col(/^METODO/);
+  const colFecha = col(/^FECHA\s*GASTO/);
+  const colImporte = col(/^IMPORTE/);
+  if (colConcepto === -1 || colFecha === -1 || colImporte === -1) return [];
+
+  const gastos = [];
+  for (let r = filaHeader + 1; r < filas.length; r++) {
+    const fila = filas[r] || [];
+    if (fila.some((c) => typeof c === 'string' && /^TOTAL/i.test(c.trim()))) break;
+    const concepto = String(fila[colConcepto] ?? '').trim();
+    const monto = Number(fila[colImporte]);
+    const fecha = fechaISO(fila[colFecha]);
+    if (!concepto || !fecha || Number.isNaN(monto) || monto === 0) continue;
+    gastos.push({ concepto, metodo: colMetodo === -1 ? null : String(fila[colMetodo] ?? '').trim() || null, fecha, monto });
+  }
+  return gastos;
+}
+
 function procesarHoja(sheet) {
   const filas = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null });
 
@@ -112,6 +152,7 @@ function procesarHoja(sheet) {
     sucursal,
     mes: meses[0][0],
     total: Math.round(resultado.total * 100) / 100,
+    gastos: extraerGastosCaja(filas),
   };
 }
 
@@ -160,9 +201,13 @@ function extraerMesDelPeriodo(filas) {
 }
 
 function extraerVentasDelPeriodo(filas) {
+  return extraerImporteDeConcepto(filas, 'VENTAS DEL PERIODO');
+}
+
+function extraerImporteDeConcepto(filas, concepto) {
   for (let r = 0; r < filas.length; r++) {
     const fila = filas[r] || [];
-    const colConcepto = fila.findIndex((c) => typeof c === 'string' && normalizar(c) === 'VENTAS DEL PERIODO');
+    const colConcepto = fila.findIndex((c) => typeof c === 'string' && normalizar(c) === concepto);
     if (colConcepto === -1) continue;
 
     // La columna "Importe" se toma del encabezado de esa tabla; si no se
@@ -204,7 +249,17 @@ function procesarHojaReporteVentas(sheet) {
   const total = extraerVentasDelPeriodo(filas);
   if (total === null) return { error: 'No se encontro el importe de "Ventas del periodo".' };
 
-  return { sucursal, mes: periodo.desde, total: Math.round(total * 100) / 100 };
+  // Este reporte no trae el detalle de los gastos, solo el total: se
+  // transcribe como un solo renglon para clasificarlo.
+  const gastos = [];
+  const totalGastos = extraerImporteDeConcepto(filas, 'GASTOS DEL PERIODO');
+  if (totalGastos) {
+    const [y, m] = periodo.desde.split('-').map(Number);
+    const ultimoDia = new Date(y, m, 0).getDate();
+    gastos.push({ concepto: 'Gastos del periodo (total del reporte de ventas)', metodo: null, fecha: `${periodo.desde}-${String(ultimoDia).padStart(2, '0')}`, monto: Math.round(totalGastos * 100) / 100 });
+  }
+
+  return { sucursal, mes: periodo.desde, total: Math.round(total * 100) / 100, gastos };
 }
 
 function procesarCorteMes(buffer) {

@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const cuentasRouter = require('./routes/cuentas');
+const gastosCajaRouter = require('./routes/gastosCaja');
 const gastosRouter = require('./routes/gastos');
 const ingresosRouter = require('./routes/ingresos');
 const cierreRouter = require('./routes/cierre');
@@ -53,6 +54,7 @@ app.get('/api/config', requireAuth, (req, res) => {
 });
 
 app.use('/api/cuentas', requireAuth, cuentasRouter);
+app.use('/api/gastos-caja', requireAuth, gastosCajaRouter);
 app.use('/api/gastos', requireAuth, gastosRouter);
 app.use('/api/ingresos', requireAuth, ingresosRouter);
 app.use('/api/cierre', requireAuth, cierreRouter);

@@ -8,6 +8,7 @@ const { procesarCorteMes } = require('../importadorCorte');
 const { MARCAS, SUCURSAL_LABORATORIO } = require('../constants');
 const { requireAdmin } = require('../auth');
 const { resumenGastosMes } = require('../reparto');
+const gastosCaja = require('../gastosCaja');
 
 const router = express.Router();
 
@@ -116,7 +117,15 @@ router.post('/importar', uploadCorte.single('archivo'), manejarErrorMulter, (req
     'Importado de corte de caja'
   );
 
-  res.json({ sucursal, mes, total });
+  // Los gastos de la caja del corte se transcriben para clasificarlos.
+  let caja = null;
+  try {
+    caja = gastosCaja.sincronizarCorte(sucursal, mes, resultado.gastos || []);
+  } catch (err) {
+    caja = { error: 'Se registro el ingreso, pero no se pudieron transcribir los gastos de caja.' };
+  }
+
+  res.json({ sucursal, mes, total, caja });
 });
 
 // ---------------------------------------------------------------------------
@@ -141,7 +150,12 @@ function datosDelMes(mes, marca) {
     .all()
     .filter((c) => idsGasto.has(c.gasto_id) || grupos.has(c.gasto_grupo_id));
 
-  return { ingresos, gastos, cuentas };
+  // Gastos de caja transcritos de los cortes (los cortes son de Dazujo): al
+  // borrar el mes de Dazujo se borran tambien, junto con los gastos que hayan
+  // generado aunque esten en Tomox o Laboratorio.
+  const caja = marca === 'dazujo' ? db.prepare('SELECT * FROM gastos_caja WHERE mes = ?').all(mes) : [];
+
+  return { ingresos, gastos, cuentas, caja };
 }
 
 function leerMesYMarca(fuente) {
@@ -155,8 +169,9 @@ router.get('/borrar-mes', requireAdmin, (req, res) => {
   const params = leerMesYMarca(req.query);
   if (params.error) return res.status(400).json({ error: params.error });
 
-  const { ingresos, gastos, cuentas } = datosDelMes(params.mes, params.marca);
+  const { ingresos, gastos, cuentas, caja } = datosDelMes(params.mes, params.marca);
   res.json({
+    caja: caja.length,
     ...params,
     ingresos: ingresos.length,
     totalIngresos: ingresos.reduce((s, i) => s + i.monto, 0),
@@ -170,10 +185,29 @@ router.post('/borrar-mes', requireAdmin, (req, res) => {
   const params = leerMesYMarca(req.body || {});
   if (params.error) return res.status(400).json({ error: params.error });
 
-  const { ingresos, gastos, cuentas } = datosDelMes(params.mes, params.marca);
+  const { ingresos, gastos, cuentas, caja } = datosDelMes(params.mes, params.marca);
+  const idsBorrados = new Set(gastos.map((g) => g.id));
+  const gruposBorrados = new Set(gastos.map((g) => g.grupo_id).filter(Boolean));
 
   db.exec('BEGIN');
   try {
+    for (const f of caja) {
+      gastosCaja.borrarGastosDeFila(f);
+      db.prepare('DELETE FROM gastos_caja WHERE id = ?').run(f.id);
+    }
+    // Tomox/Laboratorio: si alguno de los gastos que se borran vino de la
+    // caja de un corte, ese renglon regresa a pendiente.
+    if (params.marca !== 'dazujo') {
+      const ligados = db.prepare('SELECT id, gasto_id, grupo_id FROM gastos_caja WHERE gasto_id IS NOT NULL OR grupo_id IS NOT NULL').all();
+      for (const f of ligados) {
+        if (idsBorrados.has(f.gasto_id) || gruposBorrados.has(f.grupo_id)) {
+          db.prepare(
+            'UPDATE gastos_caja SET clasificacion = NULL, detalle = NULL, gasto_id = NULL, grupo_id = NULL, clasificado_at = NULL WHERE id = ?'
+          ).run(f.id);
+        }
+      }
+    }
+
     const regresarAPendiente = db.prepare(
       'UPDATE cuentas_por_pagar SET pagada = 0, gasto_id = NULL, gasto_grupo_id = NULL WHERE id = ?'
     );
@@ -196,7 +230,7 @@ router.post('/borrar-mes', requireAdmin, (req, res) => {
     if (g.comprobante) fs.unlink(path.join(DIR_COMPROBANTES, g.comprobante), () => {});
   }
 
-  res.json({ ...params, ingresos: ingresos.length, gastos: gastos.length, cuentas: cuentas.length });
+  res.json({ ...params, ingresos: ingresos.length, gastos: gastos.length, cuentas: cuentas.length, caja: caja.length });
 });
 
 router.get('/export/csv', (req, res) => {

@@ -583,3 +583,17 @@ tr.pagada td { color: var(--verde); text-decoration: line-through; opacity: 0.7;
 /* Notas del tablero (reparto de Administracion, gastos de direccion) */
 #tablero-notas { margin-top: 14px; }
 #tablero-notas .hint { margin: 0 0 6px; }
+
+/* Gastos de caja por clasificar */
+.caja-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.caja-chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: rgba(46, 160, 67, 0.12); color: var(--texto, inherit); }
+.caja-chip-pendiente { background: rgba(224, 67, 60, 0.12); }
+.caja-pendiente { color: var(--rojo); font-weight: 600; }
+.caja-acciones { margin-top: 16px; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: 12px; }
+.caja-division-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 12px; margin-bottom: 8px; }
+.caja-division-item { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--gris-texto); }
+.caja-division-item input[type=number] { width: 70px; }
+.link-btn { background: none; border: none; padding: 0; color: var(--azul); text-decoration: underline; cursor: pointer; font: inherit; width: auto; }
+#seccion-caja [hidden] { display: none !important; }
+#seccion-caja .grid > label { min-width: 0; }
+#seccion-caja select, #seccion-caja input[type=text] { min-width: 0; max-width: 100%; }

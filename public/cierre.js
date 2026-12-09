@@ -390,6 +390,7 @@ function renderTablero() {
     notas.push(`Gastos personales: ${fmtMoneda(r.direccion)}. No se restan a ninguna clinica; se descuentan solo de la utilidad final.`);
   }
   document.getElementById('tablero-notas').innerHTML = notas.map((n) => `<p class="hint">${n}</p>`).join('');
+  if (typeof avisoCajaPendiente === 'function') avisoCajaPendiente(mes);
 
   // Laboratorio no se reparte por clinica (su gasto es unico): se muestra un
   // solo renglon con el total en vez de la tabla por sucursal.
@@ -603,7 +604,16 @@ importarCorteForm.addEventListener('submit', async (e) => {
       return;
     }
 
-    importarCorteResultado.innerHTML = `<div class="alert">Registrado el ingreso de <strong>${escapeHtml(data.sucursal)}</strong> para <strong>${escapeHtml(data.mes)}</strong>: ${fmtMoneda(data.total)}</div>`;
+    let caja = '';
+    if (data.caja?.error) {
+      caja = `<div class="alert alert-error">${escapeHtml(data.caja.error)}</div>`;
+    } else if (data.caja) {
+      caja = data.caja.total > 0
+        ? `<br>Gastos de caja transcritos: ${data.caja.total} (${data.caja.nuevos} nuevos). Pendientes de clasificar: <strong>${data.caja.pendientes}</strong>. Clasificalos abajo, en "Gastos de caja por clasificar".`
+        : '<br>El corte no trae gastos de caja.';
+    }
+    importarCorteResultado.innerHTML = `<div class="alert">Registrado el ingreso de <strong>${escapeHtml(data.sucursal)}</strong> para <strong>${escapeHtml(data.mes)}</strong>: ${fmtMoneda(data.total)}${data.caja && !data.caja.error ? caja : ''}</div>${data.caja?.error ? caja : ''}`;
+    if (typeof mostrarCajaDelMes === 'function') mostrarCajaDelMes(data.mes, data.sucursal);
 
     await cargarIngresos();
     renderTodo();
@@ -710,6 +720,7 @@ if (borrarMesBtn) {
       • ${data.ingresos} ingreso(s) por ${fmtMoneda(data.totalIngresos)}<br>
       • ${data.gastos} gasto(s) por ${fmtMoneda(data.totalGastos)}`;
     if (data.cuentas > 0) detalle += `<br>• ${data.cuentas} cuenta(s) por pagar regresaran a pendiente`;
+    if (data.caja > 0) detalle += `<br>• ${data.caja} gasto(s) de caja transcritos de los cortes (con lo que se haya clasificado a Tomox o Laboratorio)`;
     document.getElementById('borrar-mes-detalle').innerHTML = detalle;
 
     borrarMesPendiente = { mes, marca };
@@ -748,6 +759,7 @@ if (borrarMesBtn) {
 
       let mensaje = `Se borro ${escapeHtml(nombreMesLargo(data.mes))}: ${data.ingresos} ingreso(s) y ${data.gastos} gasto(s).`;
       if (data.cuentas > 0) mensaje += ` ${data.cuentas} cuenta(s) por pagar regresaron a pendiente.`;
+      if (data.caja > 0) mensaje += ` Se borraron ${data.caja} gasto(s) de caja de los cortes.`;
       borrarMesResultado.innerHTML = `<div class="alert">${mensaje}</div>`;
 
       await Promise.all([cargarGastos(), cargarIngresos()]);
