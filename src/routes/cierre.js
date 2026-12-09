@@ -78,7 +78,7 @@ function resumenMes(mes, marca) {
   }
 
   if (r.direccion > 0 || marca === 'dazujo') {
-    filas.push({ sucursal: 'Gastos de direccion (no operativos)', gasto: r.direccion, utilidad: -r.direccion });
+    filas.push({ sucursal: 'Gastos personales (no operativos)', gasto: r.direccion, utilidad: -r.direccion });
     const final = totalUtilidad - r.direccion;
     filas.push({ sucursal: 'UTILIDAD FINAL', utilidad: final, margen: margenTexto(totalIngreso, final) });
   }

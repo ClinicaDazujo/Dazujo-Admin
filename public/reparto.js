@@ -2,14 +2,14 @@
 // aplica el servidor en src/reparto.js (exportaciones); si se cambia algo
 // aqui, hay que cambiarlo alla tambien.
 //
-// - Gastos de direccion (tipo "Gastos personales de direccion"): no se restan
+// - Gastos personales de la duena (tipo "Gastos personales"): no se restan
 //   a ninguna clinica; el cierre los muestra aparte.
 // - Gastos operativos de Oficina = Administracion: se reparten en partes
 //   iguales entre las clinicas del mes.
 // - Clinicas del mes: las sucursales activas mas las dadas de baja que
 //   tuvieron ingresos o gastos ese mes, sin contar Oficina.
 const REPARTO = {
-  tipoDireccion: 'Gastos personales de dirección (no operativo)',
+  tipoDireccion: 'Gastos personales',
   sucursalAdministracion: 'Oficina',
   sucursalLaboratorio: 'Laboratorio',
   activas: [],

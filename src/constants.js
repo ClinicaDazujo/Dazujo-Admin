@@ -53,14 +53,14 @@ const TIPOS_GASTO = [
   'Equipo de transporte',
   'Cursos y diplomados',
   'Gratificaciones',
-  'Gastos personales de dirección (no operativo)',
+  'Gastos personales',
   'Otros',
 ];
 
-// Gastos personales de la direccion (por ejemplo camionetas) que se pagan por
+// Gastos personales de la duena (por ejemplo camionetas) que se pagan por
 // la cuenta fiscal: se registran para que cuadre con el estado de cuenta, pero
 // NO se restan a ninguna clinica; el cierre los muestra aparte.
-const TIPO_DIRECCION = 'Gastos personales de dirección (no operativo)';
+const TIPO_DIRECCION = 'Gastos personales';
 
 // Los gastos operativos de esta sucursal (contador, software, etc.) son de
 // Administracion y se reparten en partes iguales entre las clinicas del mes.

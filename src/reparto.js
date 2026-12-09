@@ -2,7 +2,7 @@
 // (public/cierre.js) aplica exactamente las mismas reglas para el tablero;
 // si se cambia algo aqui, hay que cambiarlo alla tambien.
 //
-// - Gastos de direccion (TIPO_DIRECCION): no se restan a ninguna clinica.
+// - Gastos personales de la duena (TIPO_DIRECCION): no se restan a ninguna clinica.
 // - Gastos operativos de Oficina (SUCURSAL_ADMINISTRACION) = Administracion:
 //   se reparten en partes iguales entre las clinicas del mes.
 // - Clinicas del mes: las sucursales activas mas las dadas de baja que

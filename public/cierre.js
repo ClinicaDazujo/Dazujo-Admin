@@ -376,7 +376,7 @@ function renderTablero() {
     kpi(esLab ? 'Utilidad total' : 'Utilidad de clinicas', fmtMoneda(totales.utilidad), signo(totales.utilidad)) +
     kpi('Margen', fmtPct(totales.margen)) +
     (mostrarDireccion
-      ? kpi('Gastos de direccion', fmtMoneda(r.direccion)) +
+      ? kpi('Gastos personales', fmtMoneda(r.direccion)) +
         kpi('Utilidad final', fmtMoneda(utilidadFinal), signo(utilidadFinal))
       : '');
 
@@ -387,7 +387,7 @@ function renderTablero() {
     );
   }
   if (r.direccion > 0) {
-    notas.push(`Gastos de direccion: ${fmtMoneda(r.direccion)}. No se restan a ninguna clinica; se descuentan solo de la utilidad final.`);
+    notas.push(`Gastos personales: ${fmtMoneda(r.direccion)}. No se restan a ninguna clinica; se descuentan solo de la utilidad final.`);
   }
   document.getElementById('tablero-notas').innerHTML = notas.map((n) => `<p class="hint">${n}</p>`).join('');
 
