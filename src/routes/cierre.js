@@ -3,11 +3,11 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const db = require('../db');
-const sucursales = require('../sucursales');
 const { enviarCSV, enviarXLSXMultiHoja } = require('../export');
 const { procesarCorteMes } = require('../importadorCorte');
 const { MARCAS, SUCURSAL_LABORATORIO } = require('../constants');
 const { requireAdmin } = require('../auth');
+const { resumenGastosMes } = require('../reparto');
 
 const router = express.Router();
 
@@ -26,9 +26,11 @@ function manejarErrorMulter(err, req, res, next) {
 }
 
 const COLUMNAS = [
-  { header: 'Sucursal', key: 'sucursal', width: 18 },
+  { header: 'Sucursal', key: 'sucursal', width: 22 },
   { header: 'Ingreso', key: 'ingreso', width: 16 },
-  { header: 'Gasto', key: 'gasto', width: 16 },
+  { header: 'Gasto directo', key: 'directo', width: 16 },
+  { header: 'Administracion', key: 'administracion', width: 16 },
+  { header: 'Gasto total', key: 'gasto', width: 16 },
   { header: 'Utilidad', key: 'utilidad', width: 16 },
   { header: 'Margen', key: 'margen', width: 12 },
 ];
@@ -43,44 +45,47 @@ function margenTexto(ingreso, utilidad) {
 }
 
 function resumenMes(mes, marca) {
-  const gastos = db.prepare("SELECT sucursal, monto FROM gastos WHERE substr(fecha, 1, 7) = ? AND marca = ?").all(mes, marca);
-  const ingresos = db.prepare('SELECT sucursal, monto FROM ingresos WHERE mes = ? AND marca = ?').all(mes, marca);
+  const r = resumenGastosMes(mes, marca);
 
-  // Laboratorio no se reparte por clinica (su gasto es unico), asi que se
-  // muestra como un solo renglon con el total en vez de tabla por sucursal.
-  if (marca === 'laboratorio') {
-    const ingreso = ingresos.reduce((s, i) => s + i.monto, 0);
-    const gasto = gastos.reduce((s, g) => s + g.monto, 0);
+  const filas = r.clinicas.map((sucursal) => {
+    const ingreso = r.ingreso[sucursal] || 0;
+    const directo = r.directo[sucursal] || 0;
+    const administracion = marca === 'laboratorio' ? 0 : r.parteAdministracion;
+    const gasto = directo + administracion;
     const utilidad = ingreso - gasto;
-    return [{ sucursal: SUCURSAL_LABORATORIO, ingreso, gasto, utilidad, margen: margenTexto(ingreso, utilidad) }];
+    return { sucursal, ingreso, directo, administracion, gasto, utilidad, margen: margenTexto(ingreso, utilidad) };
+  });
+
+  const suma = (k) => filas.reduce((s, f) => s + f[k], 0);
+  const totalIngreso = suma('ingreso');
+  // El total usa la Administracion completa (por si no hubiera clinicas entre
+  // las cuales repartirla, no se pierde).
+  const totalDirecto = suma('directo');
+  const totalAdministracion = marca === 'laboratorio' ? 0 : r.administracion;
+  const totalGasto = totalDirecto + totalAdministracion;
+  const totalUtilidad = totalIngreso - totalGasto;
+
+  if (marca !== 'laboratorio') {
+    filas.push({
+      sucursal: 'TOTAL CLINICAS',
+      ingreso: totalIngreso,
+      directo: totalDirecto,
+      administracion: totalAdministracion,
+      gasto: totalGasto,
+      utilidad: totalUtilidad,
+      margen: margenTexto(totalIngreso, totalUtilidad),
+    });
   }
 
-  // Las sucursales activas cubren los meses futuros; las que ya se dieron de
-  // baja se siguen mostrando en los meses donde alcanzaron a tener actividad,
-  // para no perder la utilidad historica de ese cierre.
-  const nombresSucursales = new Set(sucursales.listarActivas());
-  for (const g of gastos) nombresSucursales.add(g.sucursal);
-  for (const i of ingresos) nombresSucursales.add(i.sucursal);
+  if (r.direccion > 0 || marca === 'dazujo') {
+    filas.push({ sucursal: 'Gastos de direccion (no operativos)', gasto: r.direccion, utilidad: -r.direccion });
+    const final = totalUtilidad - r.direccion;
+    filas.push({ sucursal: 'UTILIDAD FINAL', utilidad: final, margen: margenTexto(totalIngreso, final) });
+  }
 
-  const filas = [...nombresSucursales].map((sucursal) => {
-    const ingreso = ingresos.filter((i) => i.sucursal === sucursal).reduce((s, i) => s + i.monto, 0);
-    const gasto = gastos.filter((g) => g.sucursal === sucursal).reduce((s, g) => s + g.monto, 0);
-    const utilidad = ingreso - gasto;
-    return { sucursal, ingreso, gasto, utilidad, margen: margenTexto(ingreso, utilidad) };
-  });
-
-  const totalIngreso = filas.reduce((s, f) => s + f.ingreso, 0);
-  const totalGasto = filas.reduce((s, f) => s + f.gasto, 0);
-  const totalUtilidad = totalIngreso - totalGasto;
-  filas.push({
-    sucursal: 'TOTAL',
-    ingreso: totalIngreso,
-    gasto: totalGasto,
-    utilidad: totalUtilidad,
-    margen: margenTexto(totalIngreso, totalUtilidad),
-  });
-
-  return filas;
+  // Centavos redondeados para la exportacion (el reparto puede dejar decimales).
+  const redondear = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+  return filas.map((f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, redondear(v)])));
 }
 
 function mesValido(valor) {

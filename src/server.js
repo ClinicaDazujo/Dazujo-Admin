@@ -10,7 +10,7 @@ const proyeccionRouter = require('./routes/proyeccion');
 const authRouter = require('./routes/auth');
 const usuariosRouter = require('./routes/usuarios');
 const sucursalesRouter = require('./routes/sucursales');
-const { TIPOS_GASTO, METAS_MENSUALES, SUCURSAL_LABORATORIO } = require('./constants');
+const { TIPOS_GASTO, METAS_MENSUALES, SUCURSAL_LABORATORIO, TIPO_DIRECCION, SUCURSAL_ADMINISTRACION } = require('./constants');
 const sucursales = require('./sucursales');
 const { requireAuth, requireAdmin } = require('./auth');
 const { iniciarCron } = require('./cron');
@@ -47,6 +47,8 @@ app.get('/api/config', requireAuth, (req, res) => {
     tiposGasto: TIPOS_GASTO,
     metasMensuales: METAS_MENSUALES,
     sucursalLaboratorio: SUCURSAL_LABORATORIO,
+    tipoDireccion: TIPO_DIRECCION,
+    sucursalAdministracion: SUCURSAL_ADMINISTRACION,
   });
 });
 

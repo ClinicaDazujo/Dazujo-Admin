@@ -89,16 +89,27 @@ function nombreMes(mes) {
   return d.toLocaleDateString('es-MX', { month: 'short', year: 'numeric' });
 }
 
-function gastoDeSucursalEnMes(sucursal, mes) {
-  return GASTOS.filter((g) => g.marca === marcaActual() && g.sucursal === sucursal && g.fecha.slice(0, 7) === mes).reduce(
-    (sum, g) => sum + g.monto,
-    0
-  );
+// Resumen de gastos del mes con las reglas de reparto (ver reparto.js). Se
+// guarda en memoria porque el tablero, la tendencia y las alertas lo piden
+// muchas veces; se limpia cada vez que se recargan gastos o ingresos.
+const CACHE_RESUMEN = new Map();
+function resumenDelMes(mes) {
+  const clave = `${marcaActual()}|${mes}`;
+  if (!CACHE_RESUMEN.has(clave)) CACHE_RESUMEN.set(clave, resumenGastosMes(GASTOS, INGRESOS, mes, marcaActual()));
+  return CACHE_RESUMEN.get(clave);
 }
 
+// Gasto operativo de la clinica: directo + su parte de Administracion.
+function gastoDeSucursalEnMes(sucursal, mes) {
+  return gastoDeClinica(resumenDelMes(mes), sucursal);
+}
+
+// Gasto operativo total del mes (incluye Administracion completa, sin
+// gastos de direccion).
 function gastoTotalEnMes(mes, sucursal) {
   if (sucursal) return gastoDeSucursalEnMes(sucursal, mes);
-  return GASTOS.filter((g) => g.marca === marcaActual() && g.fecha.slice(0, 7) === mes).reduce((sum, g) => sum + g.monto, 0);
+  const r = resumenDelMes(mes);
+  return Object.values(r.directo).reduce((s, v) => s + v, 0) + r.administracion;
 }
 
 function ingresoDeSucursalEnMes(sucursal, mes) {
@@ -125,6 +136,7 @@ async function cargarConfig() {
   const res = await fetch('/api/config');
   const data = await res.json();
   SUCURSALES = data.sucursales;
+  configurarReparto(data);
 
   actualizarSucursalesUI();
 }
@@ -141,18 +153,16 @@ function sucursalesParaIngreso() {
 function sucursalesDelNegocio() {
   const marca = marcaActual();
   if (marca === 'laboratorio') return [];
-  return SUCURSALES;
+  // Oficina no es clinica: sus gastos (Administracion) se reparten entre ellas.
+  return SUCURSALES.filter((s) => s !== REPARTO.sucursalAdministracion);
 }
 
 // Renglones del tablero de un mes: las sucursales activas, mas las que ya se
 // dieron de baja pero tuvieron gastos o ingresos ese mes (para no perder su
-// historial ni descuadrar los totales de los cierres pasados).
+// historial ni descuadrar los totales de los cierres pasados). Oficina no
+// aparece: sus gastos se reparten entre las clinicas como Administracion.
 function sucursalesDelTablero(mes) {
-  const nombres = new Set(sucursalesDelNegocio());
-  const marca = marcaActual();
-  for (const g of GASTOS) if (g.marca === marca && g.fecha.slice(0, 7) === mes) nombres.add(g.sucursal);
-  for (const i of INGRESOS) if (i.marca === marca && i.mes === mes) nombres.add(i.sucursal);
-  return [...nombres];
+  return resumenDelMes(mes).clinicas;
 }
 
 function actualizarSucursalesUI() {
@@ -187,11 +197,13 @@ function actualizarSucursalesUI() {
 async function cargarGastos() {
   const res = await fetch('/api/gastos');
   GASTOS = await res.json();
+  CACHE_RESUMEN.clear();
 }
 
 async function cargarIngresos() {
   const res = await fetch('/api/ingresos');
   INGRESOS = await res.json();
+  CACHE_RESUMEN.clear();
   ingresosPaginaActual = 1;
   renderTablaIngresos();
 }
@@ -240,12 +252,19 @@ function tipoPrincipalDeIncremento(sucursal, mes, previo) {
   const porTipoActual = {};
   const porTipoPrevio = {};
 
-  GASTOS.filter((g) => g.marca === marcaActual() && g.sucursal === sucursal && g.fecha.slice(0, 7) === mes).forEach((g) => {
+  GASTOS.filter((g) => g.marca === marcaActual() && g.sucursal === sucursal && g.fecha.slice(0, 7) === mes && !esGastoDireccion(g)).forEach((g) => {
     porTipoActual[g.tipo_gasto] = (porTipoActual[g.tipo_gasto] || 0) + g.monto;
   });
-  GASTOS.filter((g) => g.marca === marcaActual() && g.sucursal === sucursal && g.fecha.slice(0, 7) === previo).forEach((g) => {
+  GASTOS.filter((g) => g.marca === marcaActual() && g.sucursal === sucursal && g.fecha.slice(0, 7) === previo && !esGastoDireccion(g)).forEach((g) => {
     porTipoPrevio[g.tipo_gasto] = (porTipoPrevio[g.tipo_gasto] || 0) + g.monto;
   });
+
+  // La parte de Administracion tambien cuenta como posible causa del aumento.
+  const etiquetaAdmin = 'Administracion (reparto)';
+  const parteActual = resumenDelMes(mes).clinicas.includes(sucursal) ? resumenDelMes(mes).parteAdministracion : 0;
+  const partePrevia = resumenDelMes(previo).clinicas.includes(sucursal) ? resumenDelMes(previo).parteAdministracion : 0;
+  if (parteActual) porTipoActual[etiquetaAdmin] = parteActual;
+  if (partePrevia) porTipoPrevio[etiquetaAdmin] = partePrevia;
 
   let mejorTipo = null;
   let mejorIncremento = 0;
@@ -343,20 +362,45 @@ function renderTablero() {
 
   document.getElementById('tablero-export-csv').href = `/api/cierre/export/csv?mes=${mes}&marca=${marcaActual()}`;
 
-  document.getElementById('kpi-row').innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Ingreso total</div><div class="kpi-value">${fmtMoneda(totales.ingreso)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Gasto total</div><div class="kpi-value">${fmtMoneda(totales.gasto)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Utilidad total</div><div class="kpi-value ${totales.utilidad < 0 ? 'negativo' : 'positivo'}">${fmtMoneda(totales.utilidad)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Margen</div><div class="kpi-value">${fmtPct(totales.margen)}</div></div>
-  `;
+  const r = resumenDelMes(mes);
+  const esLab = marcaActual() === 'laboratorio';
+  const utilidadFinal = totales.utilidad - r.direccion;
+  const mostrarDireccion = r.direccion > 0 || marcaActual() === 'dazujo';
+  const kpi = (etiqueta, valor, clase = '') =>
+    `<div class="kpi-card"><div class="kpi-label">${etiqueta}</div><div class="kpi-value ${clase}">${valor}</div></div>`;
+  const signo = (n) => (n < 0 ? 'negativo' : 'positivo');
+
+  document.getElementById('kpi-row').innerHTML =
+    kpi('Ingreso total', fmtMoneda(totales.ingreso)) +
+    kpi('Gasto total', fmtMoneda(totales.gasto)) +
+    kpi(esLab ? 'Utilidad total' : 'Utilidad de clinicas', fmtMoneda(totales.utilidad), signo(totales.utilidad)) +
+    kpi('Margen', fmtPct(totales.margen)) +
+    (mostrarDireccion
+      ? kpi('Gastos de direccion', fmtMoneda(r.direccion)) +
+        kpi('Utilidad final', fmtMoneda(utilidadFinal), signo(utilidadFinal))
+      : '');
+
+  const notas = [];
+  if (!esLab && r.administracion > 0) {
+    notas.push(
+      `Administracion (gastos de ${escapeHtml(REPARTO.sucursalAdministracion)}): ${fmtMoneda(r.administracion)} repartidos en partes iguales entre ${r.clinicas.length} clinicas (${fmtMoneda(r.parteAdministracion)} cada una).`
+    );
+  }
+  if (r.direccion > 0) {
+    notas.push(`Gastos de direccion: ${fmtMoneda(r.direccion)}. No se restan a ninguna clinica; se descuentan solo de la utilidad final.`);
+  }
+  document.getElementById('tablero-notas').innerHTML = notas.map((n) => `<p class="hint">${n}</p>`).join('');
 
   // Laboratorio no se reparte por clinica (su gasto es unico): se muestra un
-  // solo renglon con el total en vez de la tabla por sucursal. Tomox solo usa
-  // sus propias sucursales, no las 12 de Dazujo.
-  const filas =
-    marcaActual() === 'laboratorio'
-      ? [{ sucursal: 'Laboratorio', ...totales }]
-      : sucursalesDelTablero(mes).map((s) => ({ sucursal: s, ...resumen(mes, s) }));
+  // solo renglon con el total en vez de la tabla por sucursal.
+  const filas = esLab
+    ? [{ sucursal: 'Laboratorio', ...totales, directo: totales.gasto, administracion: 0 }]
+    : sucursalesDelTablero(mes).map((s) => ({
+        sucursal: s,
+        ...resumen(mes, s),
+        directo: r.directo[s] || 0,
+        administracion: r.parteAdministracion,
+      }));
 
   document.getElementById('clinicas-body').innerHTML = filas
     .map(
@@ -364,6 +408,8 @@ function renderTablero() {
     <tr>
       <td>${escapeHtml(f.sucursal)}</td>
       <td>${fmtMoneda(f.ingreso)}</td>
+      <td>${fmtMoneda(f.directo)}</td>
+      <td>${fmtMoneda(f.administracion)}</td>
       <td>${fmtMoneda(f.gasto)}</td>
       <td class="${f.utilidad < 0 ? 'negativo' : ''}">${fmtMoneda(f.utilidad)}</td>
       <td>${fmtPct(f.margen)}</td>

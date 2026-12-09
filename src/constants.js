@@ -53,8 +53,18 @@ const TIPOS_GASTO = [
   'Equipo de transporte',
   'Cursos y diplomados',
   'Gratificaciones',
+  'Gastos personales de dirección (no operativo)',
   'Otros',
 ];
+
+// Gastos personales de la direccion (por ejemplo camionetas) que se pagan por
+// la cuenta fiscal: se registran para que cuadre con el estado de cuenta, pero
+// NO se restan a ninguna clinica; el cierre los muestra aparte.
+const TIPO_DIRECCION = 'Gastos personales de dirección (no operativo)';
+
+// Los gastos operativos de esta sucursal (contador, software, etc.) son de
+// Administracion y se reparten en partes iguales entre las clinicas del mes.
+const SUCURSAL_ADMINISTRACION = 'Oficina';
 
 // Marcas/unidades de negocio que comparten la misma app. Tomox usa las mismas
 // sucursales activas que Dazujo; Laboratorio no se registra por sucursal (su
@@ -76,4 +86,12 @@ const METAS_MENSUALES = {
   Centro: 390000,
 };
 
-module.exports = { SUCURSALES_INICIALES, TIPOS_GASTO, METAS_MENSUALES, MARCAS, SUCURSAL_LABORATORIO };
+module.exports = {
+  SUCURSALES_INICIALES,
+  TIPOS_GASTO,
+  METAS_MENSUALES,
+  MARCAS,
+  SUCURSAL_LABORATORIO,
+  TIPO_DIRECCION,
+  SUCURSAL_ADMINISTRACION,
+};

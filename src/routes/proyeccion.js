@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../db');
-const { METAS_MENSUALES } = require('../constants');
+const { METAS_MENSUALES, MARCAS } = require('../constants');
+const { resumenGastosMes, gastoDeClinica } = require('../reparto');
 const sucursales = require('../sucursales');
 const { enviarCSV, enviarXLSX } = require('../export');
 
@@ -55,16 +56,19 @@ function datosProyeccion(sucursal, desde, hasta) {
     const ingreso = db
       .prepare('SELECT COALESCE(SUM(monto), 0) AS total FROM ingresos WHERE sucursal = ? AND mes = ?')
       .get(sucursal, mes).total;
-    const gasto = db
-      .prepare("SELECT COALESCE(SUM(monto), 0) AS total FROM gastos WHERE sucursal = ? AND substr(fecha, 1, 7) = ?")
-      .get(sucursal, mes).total;
-    const utilidad = ingreso - gasto;
+    // Mismo criterio que el cierre: gasto directo mas su parte de
+    // Administracion, sin gastos de direccion (sumando todas las marcas).
+    const gasto = MARCAS.filter((m) => m !== 'laboratorio').reduce(
+      (s, marca) => s + gastoDeClinica(resumenGastosMes(mes, marca), sucursal),
+      0
+    );
+    const utilidad = Math.round((ingreso - gasto) * 100) / 100;
     const pctCumplido = meta ? `${((ingreso / meta) * 100).toFixed(1)}%` : '-';
 
     return {
       mes: nombreMes(mes),
       ingreso,
-      gasto,
+      gasto: Math.round(gasto * 100) / 100,
       utilidad,
       meta: meta || '-',
       pctCumplido,

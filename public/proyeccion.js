@@ -84,8 +84,11 @@ function nombreMes(mes) {
   return d.toLocaleDateString('es-MX', { month: 'short', year: 'numeric' });
 }
 
+// Mismo criterio que el cierre (ver reparto.js): gasto directo de la clinica
+// mas su parte de Administracion, sin gastos de direccion, sumando las marcas
+// que tienen clinicas (Dazujo y Tomox).
 function gastoDeSucursalEnMes(sucursal, mes) {
-  return GASTOS.filter((g) => g.sucursal === sucursal && g.fecha.slice(0, 7) === mes).reduce((sum, g) => sum + g.monto, 0);
+  return ['dazujo', 'tomox'].reduce((s, marca) => s + gastoDeClinica(resumenGastosMes(GASTOS, INGRESOS, mes, marca), sucursal), 0);
 }
 
 function ingresoDeSucursalEnMes(sucursal, mes) {
@@ -111,6 +114,9 @@ async function cargarConfig() {
   const data = await res.json();
   SUCURSALES = data.sucursales;
   METAS_MENSUALES = data.metasMensuales || {};
+  configurarReparto(data);
+  // Oficina no es clinica: su gasto (Administracion) ya va repartido.
+  SUCURSALES = SUCURSALES.filter((s) => s !== REPARTO.sucursalAdministracion);
 
   const opciones = SUCURSALES.map((s) => `<option value="${s}">${s}</option>`).join('');
   document.getElementById('proy-sucursal').innerHTML = opciones;
